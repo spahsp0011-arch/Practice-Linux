@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX12-02_std_ktimer/modules.order := {   echo /home/willtek/work/practice/EX12-02_std_ktimer/devtest.o; :; } > /home/willtek/work/practice/EX12-02_std_ktimer/modules.order

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX10-06_read_write/modules.order := {   echo /home/willtek/work/practice/EX10-06_read_write/devtest.o; :; } > /home/willtek/work/practice/EX10-06_read_write/modules.order

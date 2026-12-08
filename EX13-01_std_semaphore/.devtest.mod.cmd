@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-01_std_semaphore/devtest.mod := printf '%s\n'   devtest.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX13-01_std_semaphore/"$$0) }' > /home/willtek/work/practice/EX13-01_std_semaphore/devtest.mod

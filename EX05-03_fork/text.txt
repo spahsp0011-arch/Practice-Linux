@@ -1,0 +1,24 @@
+[21093] running ./fork
+[21093] pid_temp = 0, msg = this is child, ppid = 21089
+[21093] terminted
+[21096] running ./fork
+[21096] pid_temp = 0, msg = this is child, ppid = 21091
+[21096] terminted
+[21095] running ./fork
+[21095] pid_temp = 0, msg = this is child, ppid = 21092
+[21095] terminted
+[21094] running ./fork
+[21094] pid_temp = 0, msg = this is child, ppid = 21090
+[21094] terminted
+[21089] running ./fork
+[21089] pid_temp = 21093, msg = this is parent, ppid = 20847
+[21089] terminted
+[21092] running ./fork
+[21092] pid_temp = 21095, msg = this is parent, ppid = 21090
+[21092] terminted
+[21091] running ./fork
+[21091] pid_temp = 21096, msg = this is parent, ppid = 1
+[21091] terminted
+[21090] running ./fork
+[21090] pid_temp = 21094, msg = this is parent, ppid = 1
+[21090] terminted

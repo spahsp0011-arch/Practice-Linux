@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX12-02_std_ktimer/devtest.mod := printf '%s\n'   devtest.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX12-02_std_ktimer/"$$0) }' > /home/willtek/work/practice/EX12-02_std_ktimer/devtest.mod

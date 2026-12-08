@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX12-03_std_tasklet/modules.order := {   echo /home/willtek/work/practice/EX12-03_std_tasklet/devtest.o; :; } > /home/willtek/work/practice/EX12-03_std_tasklet/modules.order

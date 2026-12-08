@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX10-02_device_number/devtest.mod := printf '%s\n'   devtest.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX10-02_device_number/"$$0) }' > /home/willtek/work/practice/EX10-02_device_number/devtest.mod

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX10-02_device_number/modules.order := {   echo /home/willtek/work/practice/EX10-02_device_number/devtest.o; :; } > /home/willtek/work/practice/EX10-02_device_number/modules.order

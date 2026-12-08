@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX12-02_std_ktimer/Module.symvers :=  scripts/mod/modpost -M -m -a      -o /home/willtek/work/practice/EX12-02_std_ktimer/Module.symvers -T /home/willtek/work/practice/EX12-02_std_ktimer/modules.order -i Module.symvers -e 

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-01_std_semaphore/Module.symvers :=  scripts/mod/modpost -M -m -a      -o /home/willtek/work/practice/EX13-01_std_semaphore/Module.symvers -T /home/willtek/work/practice/EX13-01_std_semaphore/modules.order -i Module.symvers -e 

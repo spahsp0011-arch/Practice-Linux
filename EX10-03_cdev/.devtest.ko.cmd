@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX10-03_cdev/devtest.ko := ld -r -EL  -maarch64elf -z noexecstack --no-warn-rwx-segments --build-id=sha1  -T arch/arm64/module.lds -o /home/willtek/work/practice/EX10-03_cdev/devtest.ko /home/willtek/work/practice/EX10-03_cdev/devtest.o /home/willtek/work/practice/EX10-03_cdev/devtest.mod.o;  true

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX09-02_para/para.mod := printf '%s\n'   para.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX09-02_para/"$$0) }' > /home/willtek/work/practice/EX09-02_para/para.mod

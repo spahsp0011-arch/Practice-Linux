@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-01_std_semaphore/modules.order := {   echo /home/willtek/work/practice/EX13-01_std_semaphore/devtest.o; :; } > /home/willtek/work/practice/EX13-01_std_semaphore/modules.order
