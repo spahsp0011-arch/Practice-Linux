@@ -184,14 +184,24 @@ static const struct file_operations my_fops = {
 	.write = device_write,
 	.unlocked_ioctl = device_ioctl,
 };
-
+/*
 irqreturn_t key_handler(int irq, void *dev_id)
 {
-	/* Implement code */
 	
 
 	return IRQ_WAKE_THREAD;
 }
+
+irqreturn_t key_isr(int irq, void *dev_id)
+{
+	static int cnt;
+	led_on();
+	msleep(1000);
+	led_off();
+	printk("devtest: %s : count = %d\n", __FUNCTION__, ++cnt);
+
+	return IRQ_HANDLED;
+}*/
 
 irqreturn_t key_isr(int irq, void *dev_id)
 {
@@ -279,7 +289,7 @@ static int __init device_init(void)
 
 	key_interrupt_init();
 	irq_key = gpio_to_irq(GPIO_BASE + GPIO_KEY);
-	if(request_threaded_irq(irq_key,key_handler ,key_isr,IRQF_TRIGGER_FALLING, "key_int",NULL)) {
+	if(request_threaded_irq(irq_key, NULL,key_isr,IRQF_TRIGGER_FALLING | IRQ_ONESHOT, "key_int",NULL)) {
 		printk("devtest: IRQ %d is not free\n", irq_key);
 		ret = -EIO;
 		goto err8;

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-02_std_waitqueue/devtest.mod := printf '%s\n'   devtest.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX13-02_std_waitqueue/"$$0) }' > /home/willtek/work/practice/EX13-02_std_waitqueue/devtest.mod

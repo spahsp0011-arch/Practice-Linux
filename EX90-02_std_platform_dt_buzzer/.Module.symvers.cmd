@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/Module.symvers :=  scripts/mod/modpost -M -m -a      -o /home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/Module.symvers -T /home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/modules.order -i Module.symvers -e 

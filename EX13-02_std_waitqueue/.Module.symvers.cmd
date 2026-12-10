@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-02_std_waitqueue/Module.symvers :=  scripts/mod/modpost -M -m -a      -o /home/willtek/work/practice/EX13-02_std_waitqueue/Module.symvers -T /home/willtek/work/practice/EX13-02_std_waitqueue/modules.order -i Module.symvers -e 

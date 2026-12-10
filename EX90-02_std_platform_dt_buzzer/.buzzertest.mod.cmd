@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/buzzertest.mod := printf '%s\n'   buzzertest.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/"$$0) }' > /home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/buzzertest.mod

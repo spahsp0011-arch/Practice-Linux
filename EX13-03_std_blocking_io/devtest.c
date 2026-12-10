@@ -56,7 +56,8 @@ static struct resource *rio_mem;
 static struct resource *pads_mem;
 #endif
 
-#define GPIO_BASE 571
+#define GPIO_BASE 569
+
 #define GPIO_KEY 16
 int irq_key;
 static int irq_enabled = 0;
@@ -157,12 +158,18 @@ static ssize_t device_read(struct file *filp, char __user *buf, size_t count, lo
 	if(my_flag == 0) {
 		/* Implement code */
 
-
+		if(filp -> f_flags & O_NONBLOCK){
+			up(&my_sem);
+			return -EAGAIN;
+		}
 		printk("devtest: waiting key event\n");
 
 		/* Implement code */
-
-
+		if(wait_event_interruptible(my_waitqueue, my_flag)){
+			up(&my_sem);
+			return -ERESTARTSYS;
+		}
+		
 		printk("devtest: awoken!\n");
 	}
 

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-02_std_waitqueue/modules.order := {   echo /home/willtek/work/practice/EX13-02_std_waitqueue/devtest.o; :; } > /home/willtek/work/practice/EX13-02_std_waitqueue/modules.order

@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/modules.order := {   echo /home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/buzzertest.o; :; } > /home/willtek/work/practice/EX90-02_std_platform_dt_buzzer/modules.order

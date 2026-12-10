@@ -1,0 +1,1 @@
+savedcmd_/home/willtek/work/practice/EX13-02_std_waitqueue/devtest.ko := ld -r -EL  -maarch64elf -z noexecstack --no-warn-rwx-segments --build-id=sha1  -T arch/arm64/module.lds -o /home/willtek/work/practice/EX13-02_std_waitqueue/devtest.ko /home/willtek/work/practice/EX13-02_std_waitqueue/devtest.o /home/willtek/work/practice/EX13-02_std_waitqueue/devtest.mod.o;  true
