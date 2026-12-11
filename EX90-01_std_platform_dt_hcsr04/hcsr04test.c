@@ -88,6 +88,13 @@ static int dist_us;
 static struct timer_list timer;
 static int key_2sec_check;
 
+#include <linux/version.h>
+#include <linux/mod_devicetable.h>
+#include <linux/property.h>
+
+static struct pwm_device *buzzer_pwm;
+
+
 static void key_interrupt_init(void)
 {
 	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(GPIO_KEY))) & ~(0x3 << 2)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(GPIO_KEY)));
@@ -169,7 +176,7 @@ static void buzzer_off(void)
 
 static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
-	int ret = 0;
+	int ret = 0, data;
 
 	printk("devtest: device_ioctl (minor = %d)\n", iminor(filp->f_path.dentry->d_inode));
 	switch(cmd) {
@@ -191,33 +198,50 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			if(copy_to_user((int *)arg, &dist_us, sizeof(int))) {
 				return -EFAULT;
 			}
+		break;
+
+		case MY_IOCTL_CMD_LED_ON_R:
+
+			led_on(LED_R_GPIO);
+		break;
+
+		case MY_IOCTL_CMD_LED_OFF_R:
+
+			led_off(LED_R_GPIO);
 			break;
 
-			case MY_IOCTL_CMD_LED_ON_R:
+		case MY_IOCTL_CMD_LED_ON_G:
 
-				led_on(LED_R_GPIO);
-			break;
-			case MY_IOCTL_CMD_LED_OFF_R:
+			led_on(LED_G_GPIO);
+		break;
 
-				led_off(LED_R_GPIO);
-				break;
-			case MY_IOCTL_CMD_LED_ON_G:
+		case MY_IOCTL_CMD_LED_OFF_G:
 
-				led_on(LED_G_GPIO);
-			break;
-			case MY_IOCTL_CMD_LED_OFF_G:
-
-				led_off(LED_G_GPIO);
-			break;
-			case MY_IOCTL_CMD_TWO:
-				if(copy_from_user(&data, (int *)arg, sizeof(int))) {
+			led_off(LED_G_GPIO);
+		break;
+		case MY_IOCTL_CMD_BUZZER_ON:
+			if(copy_from_user(&data, (int *)arg, sizeof(int))) {
 				return -EFAULT;
 			}
+			printk("devtest: MY_IOCTL_CMD_BUZZER_ON(%d Hz)\n", data);
+			ret = buzzer_on(data);
 			break;
+		case MY_IOCTL_CMD_BUZZER_OFF:
+			printk("devtest: MY_IOCTL_CMD_BUZZER_OFF\n");
+			buzzer_off();
+			break;	
+		case MY_IOCTL_CMD_TWO:
+			data = key_2sec_check;
+			if(copy_to_user((int *)arg, &data, sizeof(int))){
+	
+				return -EFAULT;
+			}
+		break;
+	
 		default:
 			printk("devtest: unknown command\n");
 			ret = -EINVAL;
-			break;
+		break;
 	}
 
 	return ret;

@@ -14,14 +14,15 @@
 #define CONF_HCSR04 1
 #define PASS_KEY 1234
 
+
 pid_t pid;
 
 int main(int argc, char *argv[])
 {
-	int fd, rlen, len;
+	int fd, rlen, len, lock;
 	char rbuf[RBUF_MAX];
 	pid_t pid_temp;
-	int ret, dist, status;
+	int ret, dist, status, observer, wrong_cnt, warning;
 	static const int scale[] = { 262, 294, 330, 349, 392, 440, 494, 523 };
 
 	fd = open(DEV_NAME, O_RDWR);
@@ -36,37 +37,26 @@ int main(int argc, char *argv[])
 		return EXIT_FAILURE;
 	}
 
+	
 	if(argc == 3) {
-		if(strcmp(argv[1], "P") == 0) {
-			int ret;
-			if(strcmp(argv[2], "PASS_KEY") == 0){
-				ret = ioctl(fd,MY_IOCTL_CMD_BUZZER_ON,PASS_KEY);
-				if(ret == 3){
-					printf("Enter Wrong key!!\n");
-					//재입력 3회 ( cnt ++)
-					//buzzer 실패음
-					if(){ // 1분 시스템 정지 3회 비밀번호 실패
-						
-					}
-
-				}
-				/*비밀번호 정상 입력*/
-				//LED Green ON, Red OFF
-			}
+		if(strcmp(argv[1], "O") == 0 && lock == 1){
+			if(strcmp(argv[2], "ON") == 0) observer = 1;
+			else if(strcmp(argv[2], "OFF") == 0) observer = 0;
 		}
 	}
+	
 
 	for(;;) {
 
 		int key_2sec_flag;
 
-		if(status != 1){
+		if(status != 1 && observer == 1){
 			ret = ioctl(fd, MY_IOCTL_CMD_GET_DIST, &dist);
 			if(ret == -1) {
 				printf("apptest: %s (%d)\n", strerror(errno), __LINE__);
-				status = ((dist / 58.0) < 15) ? 1 : 0;
 				break;
 			}
+			status = ((dist / 58.0) < 15) ? 1 : 0;
 		}
 
 		if(status == 1) {
@@ -83,8 +73,43 @@ int main(int argc, char *argv[])
 				}
 				else if(pid_temp == 0){
 					// 비밀번호 시나리오 작성
+					if(argc == 3) {
+						if(strcmp(argv[1], "P") == 0 && warning != 1) {
+							int ret;
+			
+							if(strcmp(argv[2], PASS_KEY) == 0 ){
+								//buzzer 성공음
+								ret = ioctl(fd, MY_IOCTL_CMD_LED_ON_G);
+								if(fd == -1) {
+									printf("%s (%d)\n", strerror(errno));
+									return EXIT_FAILURE;
+								}
+								ret = ioctl(fd, MY_IOCTL_CMD_LED_OFF_R);
+								if(fd == -1) {
+									printf("%s (%d)\n", strerror(errno));
+									return EXIT_FAILURE;
+								}
+								lock = 0;
+							}
+							else{
+								printf("Enter Wrong key!!(Wrong Count : %d)\n", ++wrong_cnt);
+								//buzzer 실패음
+								if(wrong_cnt == 3){ 
+									warning = 1;
+								}
+							}
+						}
+	
+					}
 				}
-				else // 부모 프로세스
+			}
+			int entering;
+			wait(&entering);
+			observer = 0;
+
+			if(key_2sec_flag){
+				//buzzer
+				lock = 1;
 			}
 		}
 		

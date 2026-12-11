@@ -1,1 +1,0 @@
-savedcmd_/home/willtek/work/practice/EX90-01_std_platform_dt_hcsr04/hcsr04test.mod := printf '%s\n'   hcsr04test.o | awk '!x[$$0]++ { print("/home/willtek/work/practice/EX90-01_std_platform_dt_hcsr04/"$$0) }' > /home/willtek/work/practice/EX90-01_std_platform_dt_hcsr04/hcsr04test.mod
