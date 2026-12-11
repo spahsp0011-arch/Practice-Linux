@@ -28,10 +28,10 @@ int main(int argc, char **argv)
 		int ret;
 		pid = getpid();
 		msg = "this is child";
-		printf("[%d] changing process to 'ls -l'\n", pid);
-		ret = execlp("xxx", "ls", "-l", NULL);
-		printf("[%d] ret = %d\n", pid, ret);
-		return EXIT_FAILURE;
+		// printf("[%d] changing process to 'ls -l'\n", pid);
+		// ret = execlp("xxx", "ls", "-l", NULL);
+		// printf("[%d] ret = %d\n", pid, ret);
+		// return EXIT_FAILURE;
 	}
 	else {
 		pid_t pid_wait;

@@ -131,8 +131,9 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				disable_irq(irq_key);
 				irq_enabled = 0;
 			}
-
 			break;
+
+		
 		default:
 			printk("devtest: unknown command\n");
 			ret = -EINVAL;
@@ -301,7 +302,7 @@ static int __init device_init(void)
 
 	key_interrupt_init();
 	irq_key = gpio_to_irq(GPIO_BASE + GPIO_KEY);
-	if(request_irq(irq_key, key_isr, IRQF_TRIGGER_FALLING, "key_int", NULL)) {
+	if(request_irq(irq_key, key_isr, 0, "key_int", NULL)) {
 		printk("devtest: IRQ %d is not free\n", irq_key);
 		ret = -EIO;
 		goto err8;

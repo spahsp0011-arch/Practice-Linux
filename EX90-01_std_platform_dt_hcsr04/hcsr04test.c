@@ -10,6 +10,8 @@
 #include <asm/io.h>
 #include <linux/interrupt.h>
 #include <linux/gpio.h>
+#include <linux/timer.h>
+#include <asm/delay.h>
 
 #include "my_ioctl.h"
 
@@ -24,7 +26,7 @@ static struct cdev *my_cdev;
 #define RP1_PERI_BASE		0x1f00000000UL
 #define TRIG_GPIO		27
 #define LED_R_GPIO		17
-#define LED_R_GPIO		22
+#define LED_G_GPIO		22
 #define GPIO_KEY 16
 
 /* IO_BANK0 */
@@ -81,7 +83,10 @@ static int irq;
 static DECLARE_WAIT_QUEUE_HEAD(my_waitqueue);
 static int my_flag;
 static int isr_count;
+static int isr_key_count;
 static int dist_us;
+static struct timer_list timer;
+static int key_2sec_check;
 
 static void key_interrupt_init(void)
 {
@@ -102,27 +107,14 @@ static void led_init(void)
 	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(LED_G_GPIO))) & ~(0x1 << 7)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(LED_G_GPIO)));
 }
 
-static void led_on_red(void)
+static void led_on(int LED)
 {
-
-	iowrite32((0x1 << LED_R_GPIO), (void *)(rio_base + RIO_SET_OUT));
+	iowrite32((0x1 << LED), (void *)(rio_base + RIO_SET_OUT));
 }
 
-static void led_off_red(void)
+static void led_off(int LED)
 {
-
-	iowrite32((0x1 << LED_R_GPIO), (void *)(rio_base + RIO_CLR_OUT));
-}
-
-static void led_on_green(void)
-{
-
-	iowrite32((0x1 << LED_G_GPIO), (void *)(rio_base + RIO_SET_OUT));
-}
-
-static void led_off_green(void)
-{
-	iowrite32((0x1 << LED_G_GPIO), (void *)(rio_base + RIO_CLR_OUT));
+	iowrite32((0x1 << LED), (void *)(rio_base + RIO_CLR_OUT));
 }
 
 static void hcsr04_init(void)
@@ -201,6 +193,27 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			}
 			break;
 
+			case MY_IOCTL_CMD_LED_ON_R:
+
+				led_on(LED_R_GPIO);
+			break;
+			case MY_IOCTL_CMD_LED_OFF_R:
+
+				led_off(LED_R_GPIO);
+				break;
+			case MY_IOCTL_CMD_LED_ON_G:
+
+				led_on(LED_G_GPIO);
+			break;
+			case MY_IOCTL_CMD_LED_OFF_G:
+
+				led_off(LED_G_GPIO);
+			break;
+			case MY_IOCTL_CMD_TWO:
+				if(copy_from_user(&data, (int *)arg, sizeof(int))) {
+				return -EFAULT;
+			}
+			break;
 		default:
 			printk("devtest: unknown command\n");
 			ret = -EINVAL;
@@ -244,6 +257,35 @@ static const struct file_operations my_fops = {
 	.unlocked_ioctl = device_ioctl,
 };
 
+
+irqreturn_t key_isr(int irq, void *dev_id)
+{
+	// 타이머 인터럽트 발생 flag
+	isr_key_count++;
+
+	return IRQ_HANDLED;
+}
+
+irqreturn_t key_handler(int irq, void *dev_id)
+{
+	int ret;
+
+	if(isr_key_count % 2 == 1) {
+		add_timer(&timer);
+	}
+	else {
+		del_timer(&timer);
+	}
+
+	return IRQ_WAKE_THREAD;
+}
+
+static void timer_handler(struct timer_list *timer)
+{
+	key_2sec_check = 1;
+
+	mod_timer(timer, jiffies + (2 * HZ));
+}
 
 irqreturn_t hcsr04_isr(int irq, void *dev_id)
 {
@@ -329,29 +371,6 @@ static int driver_probe(struct platform_device *pdev)
 		goto err9;
 	}
 
-#if CONF_REQUEST_MEM_REGION_EN
-	io_mem = request_mem_region(io_phy_base, io_phy_size, "io");
-	if (io_mem == NULL) {
-		printk("devtest: failed to get memory region\n");
-		ret = -EIO;
-		goto err2;
-	}
-
-	rio_mem = request_mem_region(rio_phy_base, rio_phy_size, "rio");
-	if (rio_mem == NULL) {
-		printk("devtest: failed to get memory region\n");
-		ret = -EIO;
-		goto err3;
-	}
-
-	pads_mem = request_mem_region(pads_phy_base, pads_phy_size, "pads");
-	if (pads_mem == NULL) {
-		printk("devtest: failed to get memory region\n");
-		ret = -EIO;
-		goto err4;
-	}
-#endif
-
 	io_base = (unsigned long)ioremap(io_phy_base, io_phy_size);
 	if (io_base == 0) {
 		printk("devtest: ioremap error\n");
@@ -376,6 +395,10 @@ static int driver_probe(struct platform_device *pdev)
 	led_init();
 	hcsr04_init();
 	hcsr04_interrupt_init();
+	key_interrupt_init
+	timer_setup(&timer, timer_handler, 0);
+	timer.expires = jiffies + (2 * HZ);
+	add_timer(&timer);
 
 	irq_key = irq;
 	if(request_irq(irq_key, hcsr04_isr, 0, "hcsr04_int", NULL)) {
@@ -394,15 +417,6 @@ err7:
 err6:
 	iounmap((void *)io_base);
 err5:
-
-#if CONF_REQUEST_MEM_REGION_EN
-	release_mem_region(pads_phy_base, pads_phy_size);
-err4:
-	release_mem_region(rio_phy_base, rio_phy_size);
-err3:
-	release_mem_region(io_phy_base, io_phy_size);
-err2:
-#endif
 
 err9:
 	cdev_del(my_cdev);
@@ -423,13 +437,8 @@ static int driver_remove(struct platform_device *pdev)
 	iounmap((void *)rio_base);
 	iounmap((void *)io_base);
 
-#if CONF_REQUEST_MEM_REGION_EN
-	release_mem_region(pads_phy_base, pads_phy_size);
-	release_mem_region(rio_phy_base, rio_phy_size);
-	release_mem_region(io_phy_base, io_phy_size);
-#endif
-
 	cdev_del(my_cdev);
+	del_timer(&timer);
 	unregister_chrdev_region(devt, device_minor_count);
 
 	return 0;
