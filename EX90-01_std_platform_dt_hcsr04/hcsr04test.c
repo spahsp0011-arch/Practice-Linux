@@ -237,7 +237,12 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				return -EFAULT;
 			}
 		break;
-	
+		case MY_IOCTL_LOCK_ENTER_PASSWORD:
+			if(copy_from_user(&data, (int *)arg, sizeof(int))) {
+				return -EFAULT;
+			}		
+			if(data == 1);
+		break;
 		default:
 			printk("devtest: unknown command\n");
 			ret = -EINVAL;

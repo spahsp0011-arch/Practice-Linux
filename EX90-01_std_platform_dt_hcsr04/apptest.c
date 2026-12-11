@@ -72,13 +72,13 @@ int main(int argc, char *argv[])
 					break;
 				}
 				else if(pid_temp == 0){
-					// 비밀번호 시나리오 작성
 					if(argc == 3) {
 						if(strcmp(argv[1], "P") == 0 && warning != 1) {
 							int ret;
 			
 							if(strcmp(argv[2], PASS_KEY) == 0 ){
 								//buzzer 성공음
+								wrong_cnt = 0;
 								ret = ioctl(fd, MY_IOCTL_CMD_LED_ON_G);
 								if(fd == -1) {
 									printf("%s (%d)\n", strerror(errno));
@@ -96,6 +96,11 @@ int main(int argc, char *argv[])
 								//buzzer 실패음
 								if(wrong_cnt == 3){ 
 									warning = 1;
+									ret = ioctl(fd, MY_IOCTL_LOCK_ENTER_PASSWORD, &warning);
+									if(fd == -1) {
+										printf("%s (%d)\n", strerror(errno));
+										return EXIT_FAILURE;
+									}
 								}
 							}
 						}
