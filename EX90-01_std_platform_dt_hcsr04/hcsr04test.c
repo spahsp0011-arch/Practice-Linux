@@ -1,104 +1,4 @@
-#include <linux/init.h>
-#include <linux/module.h>
-#include <linux/types.h>
-#include <linux/fs.h>
-#include <linux/cdev.h>
-#include <linux/errno.h>
-#include <linux/uaccess.h>
-#include <linux/delay.h>
-#include <linux/ioport.h>
-#include <asm/io.h>
-#include <linux/interrupt.h>
-#include <linux/gpio.h>
-#include <linux/timer.h>
-#include <asm/delay.h>
-
-#include "my_ioctl.h"
-
-#define MAX_BUF 26
-
-static unsigned int device_major = 120;
-static unsigned int device_minor_start = 4;
-static unsigned int device_minor_count = 1;
-static dev_t devt;
-static struct cdev *my_cdev;
-
-#define RP1_PERI_BASE		0x1f00000000UL
-#define TRIG_GPIO		27
-#define LED_R_GPIO		17
-#define LED_G_GPIO		22
-#define GPIO_KEY 16
-
-/* IO_BANK0 */
-#define IO_PHY_BASE		(RP1_PERI_BASE + 0xd0000)
-#define IO_PHY_SIZE		0x100
-#define IO_GPIOn_CTRL(n)	(0x004 + (n) * 8)
-
-/* SYS_RIO0 */
-#define RIO_PHY_BASE		(RP1_PERI_BASE + 0xe0000)
-#define RIO_PHY_SIZE		0x4000
-#define RIO_SET_OUT		0x2000
-#define RIO_SET_OE		0x2004
-#define RIO_CLR_OUT		0x3000
-#define RIO_CLR_OE		0x3004
-
-/* PADS_BANK0 */
-#define PADS_PHY_BASE		(RP1_PERI_BASE + 0xf0000)
-#define PADS_PHY_SIZE		0x100
-#define PADS_GPIOn(n)		(0x04 + (n) * 4)
-
-#define CONF_REQUEST_MEM_REGION_EN 0
-
-static volatile unsigned long io_base;
-static volatile unsigned long rio_base;
-static volatile unsigned long pads_base;
-#if CONF_REQUEST_MEM_REGION_EN
-static struct resource *io_mem;
-static struct resource *rio_mem;
-static struct resource *pads_mem;
-#endif
-
-#define GPIO_BASE 569
-#define GPIO_ECHO 20 
-int irq_key;
-static int irq_enabled = 0;
-
-#include <linux/platform_device.h>
-#define DEVICE_NAME "my_hcsr04"
-
-#include <linux/version.h>
-#include <linux/mod_devicetable.h>
-#include <linux/property.h>
-
-static resource_size_t io_phy_base;
-static resource_size_t io_phy_size;
-static resource_size_t rio_phy_base;
-static resource_size_t rio_phy_size;
-static resource_size_t pads_phy_base;
-static resource_size_t pads_phy_size;
-static int irq;
-
-#include <linux/sched.h>
-#include <linux/wait.h>
-static DECLARE_WAIT_QUEUE_HEAD(my_waitqueue);
-static int my_flag;
-static int isr_count;
-static int isr_key_count;
-static int dist_us;
-static struct timer_list timer;
-static int key_2sec_check;
-
-#include <linux/version.h>
-#include <linux/mod_devicetable.h>
-#include <linux/property.h>
-
-static struct pwm_device *buzzer_pwm;
-
-
-static void key_interrupt_init(void)
-{
-	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(GPIO_KEY))) & ~(0x3 << 2)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(GPIO_KEY)));
-}
+#include "hcsr04test.h"
 
 static void led_init(void)
 {
@@ -173,7 +73,6 @@ static void buzzer_off(void)
 	pwm_apply_might_sleep(buzzer_pwm, &state);
 }
 
-
 static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	int ret = 0, data;
@@ -231,17 +130,28 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			buzzer_off();
 			break;	
 		case MY_IOCTL_CMD_TWO:
-			data = key_2sec_check;
+			{
+				unsigned long flags;
+
+				spin_lock_irqsave(&key_state_lock, flags);
+				data = key_2sec_check;
+				key_2sec_check = 0;
+				spin_unlock_irqrestore(&key_state_lock, flags);
+			}
 			if(copy_to_user((int *)arg, &data, sizeof(int))){
 	
 				return -EFAULT;
 			}
 		break;
 		case MY_IOCTL_LOCK_ENTER_PASSWORD:
-			if(copy_from_user(&data, (int *)arg, sizeof(int))) {
-				return -EFAULT;
-			}		
-			if(data == 1);
+			atomic_set(&lockout_timer_expired, 0);
+			mod_timer(&lockout_timer, jiffies + (60 * HZ));
+			ret = wait_event_interruptible(lockout_waitqueue, atomic_read(&lockout_timer_expired) != 0);
+			if(ret) {
+				del_timer_sync(&lockout_timer);
+				atomic_set(&lockout_timer_expired, 0);
+				return -EINTR;
+			}
 		break;
 		default:
 			printk("devtest: unknown command\n");
@@ -289,31 +199,48 @@ static const struct file_operations my_fops = {
 
 irqreturn_t key_isr(int irq, void *dev_id)
 {
-	// 타이머 인터럽트 발생 flag
+	unsigned long flags;
+
+	spin_lock_irqsave(&key_state_lock, flags);
 	isr_key_count++;
-
-	return IRQ_HANDLED;
-}
-
-irqreturn_t key_handler(int irq, void *dev_id)
-{
-	int ret;
-
-	if(isr_key_count % 2 == 1) {
-		add_timer(&timer);
-	}
-	else {
-		del_timer(&timer);
-	}
+	key_pressed = isr_key_count & 1;
+	spin_unlock_irqrestore(&key_state_lock, flags);
 
 	return IRQ_WAKE_THREAD;
 }
 
+irqreturn_t key_handler(int irq, void *dev_id)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&key_state_lock, flags);
+	if(key_pressed) {
+		key_2sec_check = 0;
+		mod_timer(&timer, jiffies + (2 * HZ));
+	}
+	else {
+		if(!key_2sec_check)
+			del_timer(&timer);
+	}
+	spin_unlock_irqrestore(&key_state_lock, flags);
+
+	return IRQ_HANDLED;
+}
+
 static void timer_handler(struct timer_list *timer)
 {
-	key_2sec_check = 1;
+	unsigned long flags;
 
-	mod_timer(timer, jiffies + (2 * HZ));
+	spin_lock_irqsave(&key_state_lock, flags);
+	if(key_pressed)
+		key_2sec_check = 1;
+	spin_unlock_irqrestore(&key_state_lock, flags);
+}
+
+static void lockout_timer_handler(struct timer_list *timer)
+{
+	atomic_set(&lockout_timer_expired, 1);
+	wake_up(&lockout_waitqueue);
 }
 
 irqreturn_t hcsr04_isr(int irq, void *dev_id)
@@ -347,6 +274,7 @@ static int driver_probe(struct platform_device *pdev)
 {
 	int ret;
 	struct resource *res;
+	struct pwm_device *pwm;
 
 	printk("devtest: device_init\n");
 
@@ -370,7 +298,7 @@ static int driver_probe(struct platform_device *pdev)
 	if (!res) {
 		printk("devtest: can't allocate resource\n");
 		ret = -ENODEV;
-		goto err9;
+		goto err_cdev;
 	}
 	io_phy_base = res->start;
 	io_phy_size = res->end - res->start;
@@ -379,7 +307,7 @@ static int driver_probe(struct platform_device *pdev)
 	if (!res) {
 		printk("devtest: can't allocate resource\n");
 		ret = -ENODEV;
-		goto err9;
+		goto err_cdev;
 	}
 	rio_phy_base = res->start;
 	rio_phy_size = res->end - res->start;
@@ -388,7 +316,7 @@ static int driver_probe(struct platform_device *pdev)
 	if (!res) {
 		printk("devtest: can't allocate resource\n");
 		ret = -ENODEV;
-		goto err9;
+		goto err_cdev;
 	}
 	pads_phy_base = res->start;
 	pads_phy_size = res->end - res->start;
@@ -397,57 +325,93 @@ static int driver_probe(struct platform_device *pdev)
 	if (irq <= 0) {
 		printk("devtest: can't find IRQ\n");
 		ret = -ENODEV;
-		goto err9;
+		goto err_cdev;
 	}
 
 	io_base = (unsigned long)ioremap(io_phy_base, io_phy_size);
 	if (io_base == 0) {
 		printk("devtest: ioremap error\n");
 		ret = -EIO;
-		goto err5;
+		goto err_cdev;
 	}
 
 	rio_base = (unsigned long)ioremap(rio_phy_base, rio_phy_size);
 	if (rio_base == 0) {
 		printk("devtest: ioremap error\n");
 		ret = -EIO;
-		goto err6;
+		goto err_unmap_io;
 	}
 
 	pads_base = (unsigned long)ioremap(pads_phy_base, pads_phy_size);
 	if (pads_base == 0) {
 		printk("devtest: ioremap error\n");
 		ret = -EIO;
-		goto err7;
+		goto err_unmap_rio;
 	}
+
+	pwm = pwm_get(&pdev->dev, NULL);
+	if(IS_ERR(pwm)) {
+		ret = PTR_ERR(pwm);
+		dev_err(&pdev->dev, "failed to get buzzer PWM: %d\n", ret);
+		goto err_unmap_pads;
+	}
+	buzzer_pwm = pwm;
+	buzzer_off();
 
 	led_init();
 	hcsr04_init();
 	hcsr04_interrupt_init();
-	key_interrupt_init
 	timer_setup(&timer, timer_handler, 0);
-	timer.expires = jiffies + (2 * HZ);
-	add_timer(&timer);
+	timer_setup(&lockout_timer, lockout_timer_handler, 0);
+	atomic_set(&lockout_timer_expired, 0);
 
-	irq_key = irq;
-	if(request_irq(irq_key, hcsr04_isr, 0, "hcsr04_int", NULL)) {
-		printk("devtest: IRQ %d is not free\n", irq_key);
-		ret = -EIO;
-		goto err8;
+	ret = request_irq(irq, hcsr04_isr, 0, "hcsr04_int", NULL);
+	if(ret) {
+		printk("devtest: IRQ %d is not free\n", irq);
+		goto err_timer;
 	}
-	printk("devtest: IRQ %d is enabled\n", irq_key);
 	irq_enabled = 1;
+	printk("devtest: Echo IRQ %d is enabled\n", irq);
+
+	key_gpio = devm_gpiod_get(&pdev->dev, "key", GPIOD_IN);
+	if(IS_ERR(key_gpio)) {
+		ret = PTR_ERR(key_gpio);
+		dev_err(&pdev->dev, "failed to get key GPIO: %d\n", ret);
+		goto err_echo_irq;
+	}
+
+	irq_key = gpiod_to_irq(key_gpio);
+	if(irq_key < 0) {
+		ret = irq_key;
+		dev_err(&pdev->dev, "failed to map key GPIO to IRQ: %d\n", ret);
+		goto err_echo_irq;
+	}
+
+	ret = request_threaded_irq(irq_key, key_isr, key_handler,
+			IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
+			"key_int", pdev);
+	if(ret) {
+		dev_err(&pdev->dev, "failed to request key IRQ %d: %d\n", irq_key, ret);
+		goto err_echo_irq;
+	}
+	key_irq_enabled = 1;
 
 	return 0;
-err8:
-	iounmap((void *)pads_base);
-err7:
-	iounmap((void *)rio_base);
-err6:
-	iounmap((void *)io_base);
-err5:
 
-err9:
+err_echo_irq:
+	free_irq(irq, NULL);
+	irq_enabled = 0;
+err_timer:
+	del_timer_sync(&timer);
+	del_timer_sync(&lockout_timer);
+	buzzer_release();
+err_unmap_pads:
+	iounmap((void *)pads_base);
+err_unmap_rio:
+	iounmap((void *)rio_base);
+err_unmap_io:
+	iounmap((void *)io_base);
+err_cdev:
 	cdev_del(my_cdev);
 err1:
 	unregister_chrdev_region(devt, device_minor_count);
@@ -459,15 +423,25 @@ static int driver_remove(struct platform_device *pdev)
 {
 	printk("devtest: device_exit\n");
 
-	free_irq(irq_key, NULL); 
-	irq_enabled = 0;
+	if(key_irq_enabled) {
+		free_irq(irq_key, pdev);
+		key_irq_enabled = 0;
+	}
+	if(irq_enabled) {
+		free_irq(irq, NULL);
+		irq_enabled = 0;
+	}
+	atomic_set(&lockout_timer_expired, 1);
+	wake_up(&lockout_waitqueue);
+	del_timer_sync(&timer);
+	del_timer_sync(&lockout_timer);
+	buzzer_release();
 
 	iounmap((void *)pads_base);
 	iounmap((void *)rio_base);
 	iounmap((void *)io_base);
 
 	cdev_del(my_cdev);
-	del_timer(&timer);
 	unregister_chrdev_region(devt, device_minor_count);
 
 	return 0;

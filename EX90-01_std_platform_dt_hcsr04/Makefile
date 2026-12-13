@@ -6,7 +6,7 @@ CC := aarch64-linux-gnu-gcc
 
 default:
 	$(MAKE) -C $(KERNELDIR) M=$(PWD) modules
-	$(CC) -Wall -o apptest apptest.c
+	$(CC) -Wall -pthread -o apptest apptest.c
 
 clean:
 	rm -f *.o *.ko *.mod *.mod.c modules.order Module.symvers
