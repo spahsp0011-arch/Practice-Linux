@@ -87,6 +87,7 @@ static resource_size_t pads_phy_size;
 static int irq;
 
 static DECLARE_WAIT_QUEUE_HEAD(my_waitqueue);
+static DECLARE_WAIT_QUEUE_HEAD(key_waitqueue);
 static DECLARE_WAIT_QUEUE_HEAD(lockout_waitqueue);
 static int my_flag;
 static int isr_count;

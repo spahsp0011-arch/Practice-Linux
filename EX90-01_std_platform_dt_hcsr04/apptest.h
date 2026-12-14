@@ -17,9 +17,9 @@
 
 #define DEV_NAME "/dev/myhcsr04"
 #define RBUF_MAX 100
-#define PASS_KEY "1234"
-#define DETECT_DISTANCE_CM 40
+#define DETECT_DISTANCE_CM 10
 #define WRONG_LIMIT 3
+#define SYSTEM_DOWN 6
 #define LOCKOUT_SECONDS 60
 #define CHILD_SUCCESS 10
 
@@ -31,5 +31,35 @@ static int observer = 0;
 static int detected;
 static int wrong_cnt;
 static volatile sig_atomic_t stop_requested;
+
+static void sigint_handler(int sig)
+{
+	stop_requested = 1;
+}
+
+struct buzzer_note {
+    int freq;
+    int duration_ms;
+};
+
+enum buzzer_sound {
+	BUZZER_ACCESS,
+	BUZZER_SUCCESS,
+	BUZZER_FAILURE,
+	BUZZER_LOCK
+};
+
+static const struct buzzer_note access_notes[] = {
+	{1175, 180}, {1175, 180}, {1175, 180}, {1175, 180}, {1175, 180}
+};
+static const struct buzzer_note success_notes[] = {
+	{523, 130}, {659, 130}, {784, 130}, {1047, 280}
+};
+static const struct buzzer_note failure_notes[] = {
+	{440, 180}, {330, 180}, {220, 280}
+};
+static const struct buzzer_note lock_notes[] = {
+	{262, 220}, {262, 220}, {196, 380}
+};
 
 #endif

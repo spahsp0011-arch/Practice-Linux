@@ -1,8 +1,142 @@
 #include "apptest.h"
+#include <sys/stat.h>
 
-static void sigint_handler(int sig)
+static char pass_key[RBUF_MAX];
+
+static int load_password(void)
 {
-	stop_requested = 1;
+	int ret, pfd;
+	char extra;
+	int has_newline;
+
+	/* open password file */
+	pfd = open("password.txt", O_RDONLY);
+	if(pfd == -1) {
+		perror("apptest: open password.txt");
+		return -1;
+	}
+
+	ret = read(pfd, pass_key, sizeof(pass_key) - 1);
+	if(ret == -1) {
+		perror("apptest: read password.txt");
+		close(pfd);
+		return -1;
+	}
+	else if(ret == 0) {
+		fprintf(stderr, "apptest: password.txt is empty\n");
+		close(pfd);
+		return -1;
+	}
+	pass_key[ret] = '\0';
+	has_newline = strchr(pass_key, '\n') != NULL;
+	pass_key[strcspn(pass_key, "\r\n")] = '\0';
+	if(ret == sizeof(pass_key) - 1 && !has_newline) {
+		ret = read(pfd, &extra, 1);
+		if(ret == -1) {
+			perror("apptest: read password.txt");
+			close(pfd);
+			return -1;
+		}
+		if(ret > 0 && extra != '\n') {
+			fprintf(stderr, "apptest: password in password.txt is too long\n");
+			close(pfd);
+			return -1;
+		}
+	}
+	pass_key[strcspn(pass_key, "\r\n")] = '\0';
+	if(pass_key[0] == '\0') {
+		fprintf(stderr, "apptest: password.txt contains an empty password\n");
+		close(pfd);
+		return -1;
+	}
+
+	if(close(pfd) == -1) {
+		perror("apptest: close password.txt");
+		return -1;
+	}
+	return 0;
+}
+
+static int save_password(const char *new_password)
+{
+	int ret, pfd;
+	size_t length = strlen(new_password);
+
+	pfd = open("password.txt", O_WRONLY | O_CREAT | O_TRUNC, S_IWUSR);
+	if(pfd == -1) {
+		perror("apptest: open password.txt");
+		return -1;
+	}
+
+	ret = write(pfd, new_password, length);
+	if(ret != length) {
+		perror("apptest: write password.txt");
+		close(pfd);
+		return -1;
+	}
+	ret = write(pfd, "\n", 1);
+	if(ret != 1) {
+		perror("apptest: write password.txt");
+		close(pfd);
+		return -1;
+	}
+
+	/* close password file */
+	if(close(pfd) == -1) {
+		perror("apptest: close password.txt");
+		return -1;
+	}
+	return 0;
+}
+
+
+static int buzzer_op(enum buzzer_sound sound)
+{
+	const struct buzzer_note *notes;
+	size_t count, i;
+	int ret = 0;
+
+	switch(sound) {
+	case BUZZER_ACCESS:
+		notes = access_notes;
+		count = sizeof(access_notes) / sizeof(access_notes[0]);
+		break;
+	case BUZZER_SUCCESS:
+		notes = success_notes;
+		count = sizeof(success_notes) / sizeof(success_notes[0]);
+		break;
+	case BUZZER_FAILURE:
+		notes = failure_notes;
+		count = sizeof(failure_notes) / sizeof(failure_notes[0]);
+		break;
+	case BUZZER_LOCK:
+		notes = lock_notes;
+		count = sizeof(lock_notes) / sizeof(lock_notes[0]);
+		break;
+	default:
+		return -1;
+	}
+
+	for(i = 0; i < count; i++) {
+		ret = ioctl(fd, MY_IOCTL_CMD_BUZZER_ON, &notes[i].freq);
+		if(ret == -1) {
+			perror("apptest: buzzer on");
+			break;
+		}
+		usleep(notes[i].duration_ms * 1000);
+		if(ioctl(fd, MY_IOCTL_CMD_BUZZER_OFF) == -1) {
+			perror("apptest: buzzer off");
+			ret = -1;
+			break;
+		}
+		usleep(60 * 1000);
+	}
+
+	if(ioctl(fd, MY_IOCTL_CMD_BUZZER_OFF) == -1) {
+		perror("apptest: buzzer off");
+		ret = -1;
+	}
+	return ret;
 }
 
 static int auth_process(void)
@@ -17,21 +151,30 @@ static int auth_process(void)
 			return EXIT_FAILURE;
 
 		password[strcspn(password, "\r\n")] = '\0';
-		if(strcmp(password, PASS_KEY) == 0) {
+		if(strcmp(password, pass_key) == 0) {
 			printf("Password accepted.\n");
+			wrong_cnt = 0;
+			buzzer_op(BUZZER_SUCCESS);
 			return CHILD_SUCCESS;
 		}
 
 		wrong_cnt++;
-		printf("Wrong password (%d/%d).\n", wrong_cnt, WRONG_LIMIT);
-		if(wrong_cnt >= WRONG_LIMIT) {
+		printf("Wrong password (%d/%d).\n", wrong_cnt, SYSTEM_DOWN);
+		buzzer_op(BUZZER_FAILURE);
+		if(wrong_cnt == WRONG_LIMIT) {
 			printf("Password entry is blocked for %d seconds.\n", LOCKOUT_SECONDS);
+			buzzer_op(BUZZER_LOCK);
 			if(ioctl(fd, MY_IOCTL_LOCK_ENTER_PASSWORD) == -1) {
 				perror("apptest: password lockout ioctl");
 				return EXIT_FAILURE;
 			}
-			wrong_cnt = 0;
 			printf("Password entry is available again.\n");
+		}
+		else if(wrong_cnt >= SYSTEM_DOWN) {
+			printf("SYSTEM DOWN !!\n");
+			if(kill(pid, SIGINT) == -1)
+				perror("apptest: signal parent to stop");
+			return EXIT_FAILURE;
 		}
 	}
 }
@@ -53,10 +196,6 @@ static void *input_thread(void *arg)
 		detected = 0;
 		printf("Monitoring enabled.\n");
 	}
-	else if(strcmp(command, "OFF") == 0) {
-		observer = 0;
-		printf("Monitoring disabled.\n");
-	}
 	else {
 		printf("Unknown command. Use ON or OFF.\n");
 	}
@@ -64,26 +203,39 @@ static void *input_thread(void *arg)
 	pthread_exit(NULL);
 }
 
-int main(void)
+int main(int argc, char *argv[])
 {
 	pthread_t input_tid;
 	int ret;
+
+	if(argc == 3 && strcmp(argv[1], "P") == 0) {
+		if(save_password(argv[2]) == -1)
+			return EXIT_FAILURE;
+		printf("Password updated in password.txt.\n");
+		return EXIT_SUCCESS;
+	}
+	if(argc != 1) {
+		fprintf(stderr, "Usage: %s [P new_password]\n", argv[0]);
+		return EXIT_FAILURE;
+	}
+
 	pid = getpid();
 	if(signal(SIGINT, sigint_handler) == SIG_ERR) {
 		perror("apptest: signal SIGINT");
 		return EXIT_FAILURE;
 	}
+	if(load_password() == -1)
+		return EXIT_FAILURE;
+
 	fd = open(DEV_NAME, O_RDWR);
 	if(fd == -1) {
 		perror("apptest: open");
 		return EXIT_FAILURE;
 	}
 
-	ret = ioctl(fd, MY_IOCTL_CMD_LED_ON_R);
-	if(ret == 0)
-		ret = ioctl(fd, MY_IOCTL_CMD_LED_OFF_G);
+	ret = ioctl(fd, MY_IOCTL_CMD_LOCK);
 	if(ret == -1) {
-		perror("apptest: initial locked LED ioctl");
+		perror("apptest: initial lock ioctl");
 		close(fd);
 		return EXIT_FAILURE;
 	}
@@ -116,6 +268,7 @@ int main(void)
 				}
 				if((dist / 58.0) < DETECT_DISTANCE_CM) {
 					detected = 1;
+					buzzer_op(BUZZER_ACCESS);
 					printf("Access detected. Hold the key for 2 seconds to enter a password.\n");
 				}
 			}
@@ -146,20 +299,22 @@ int main(void)
 					}
 					else {
 						int child_status = 0;
-						pid_t pid_wait = waitpid(pid_temp, &child_status, 0);
+						pid_t pid_wait;
+						do {
+							pid_wait = waitpid(pid_temp, &child_status, 0);
+						} while(pid_wait == -1 && errno == EINTR);
 						if(pid_wait == -1) {
 							perror("apptest: waitpid");
 							stop_requested = 1;
 							break;
 						}
+						if(stop_requested)
+							break;
 
-						printf("child_status raw = %d\n", child_status);
 						if(child_status == (CHILD_SUCCESS << 8)) {
-							ret = ioctl(fd, MY_IOCTL_CMD_LED_OFF_R);
-							if(ret == 0)
-								ret = ioctl(fd, MY_IOCTL_CMD_LED_ON_G);
+							ret = ioctl(fd, MY_IOCTL_CMD_UNLOCK);
 							if(ret == -1) {
-								perror("apptest: unlock LED ioctl");
+								perror("apptest: unlock ioctl");
 								stop_requested = 1;
 								break;
 							}
@@ -184,16 +339,15 @@ int main(void)
 			}
 
 			if(key_2sec_flag) {
-				ret = ioctl(fd, MY_IOCTL_CMD_LED_OFF_G);
-				if(ret == 0)
-					ret = ioctl(fd, MY_IOCTL_CMD_LED_ON_R);
+				ret = ioctl(fd, MY_IOCTL_CMD_LOCK);
 				if(ret == -1) {
-					perror("apptest: relock LED ioctl");
+					perror("apptest: relock ioctl");
 					break;
 				}
 				lock = 1;
 				observer = 0;
 				detected = 0;
+				buzzer_op(BUZZER_LOCK);
 				printf("Vault locked. Monitoring remains OFF.\n");
 			}
 		}

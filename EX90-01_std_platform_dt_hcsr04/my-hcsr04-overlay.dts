@@ -20,18 +20,20 @@
 				      <0xc0 0x400e0000 0x0 0x4000>,	/* SYS_RIO0 */
 				      <0xc0 0x400f0000 0x0 0x100>;	/* PADS_BANK0 */
 				interrupt-parent = <&rp1_gpio>;
-				interrupts = <20 3>; /* GPIO20, falling edge + rising edge */
+				interrupts = <20 3>, /* ECHO GPIO20: rising + falling */
+				             <16 3>; /* key GPIO16: rising + falling */
 			};
 		};
 	};
 
+	/* GPIO16 key와 GPIO18 PWM0 CH2 핀 설정 */
 	fragment@1 {
 		target = <&rp1_gpio>;
 		__overlay__ {
 			key_pins: key_pins {
 				pins = "gpio16";
 				function = "gpio";
-				bias-pull-up;
+				bias-disable;
 			};
 
 			buzzer_pins: buzzer_pins {
@@ -42,6 +44,7 @@
 		};
 	};
 
+	/* 90-02 예제처럼 RP1 PWM0 컨트롤러 활성화 */
 	fragment@2 {
 		target = <&rp1_pwm0>;
 		__overlay__ {

@@ -2,16 +2,17 @@
 
 static void led_init(void)
 {
-	/* Implement code */
-	iowrite32((0x1 << LED_R_GPIO), (void *)(rio_base + RIO_CLR_OUT));
-	iowrite32((0x1 << LED_R_GPIO), (void *)(rio_base + RIO_SET_OE));
 	iowrite32((ioread32((void *)(io_base + IO_GPIOn_CTRL(LED_R_GPIO))) & ~((0xf << 12) | (0x1f << 0))) | (0x5 << 0), (void *)(io_base + IO_GPIOn_CTRL(LED_R_GPIO)));
 	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(LED_R_GPIO))) & ~(0x1 << 7)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(LED_R_GPIO)));
 
-	iowrite32((0x1 << LED_G_GPIO), (void *)(rio_base + RIO_CLR_OUT));
-	iowrite32((0x1 << LED_G_GPIO), (void *)(rio_base + RIO_SET_OE));
 	iowrite32((ioread32((void *)(io_base + IO_GPIOn_CTRL(LED_G_GPIO))) & ~((0xf << 12) | (0x1f << 0))) | (0x5 << 0), (void *)(io_base + IO_GPIOn_CTRL(LED_G_GPIO)));
 	iowrite32((ioread32((void *)(pads_base + PADS_GPIOn(LED_G_GPIO))) & ~(0x1 << 7)) | (0x1 << 6), (void *)(pads_base + PADS_GPIOn(LED_G_GPIO)));
+
+	/* 시작 상태를 잠금으로 설정: R LED on, G LED off */
+	iowrite32((0x1 << LED_R_GPIO), (void *)(rio_base + RIO_SET_OUT));
+	iowrite32((0x1 << LED_G_GPIO), (void *)(rio_base + RIO_CLR_OUT));
+	iowrite32((0x1 << LED_R_GPIO), (void *)(rio_base + RIO_SET_OE));
+	iowrite32((0x1 << LED_G_GPIO), (void *)(rio_base + RIO_SET_OE));
 }
 
 static void led_on(int LED)
@@ -77,13 +78,11 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	int ret = 0, data;
 
-	printk("devtest: device_ioctl (minor = %d)\n", iminor(filp->f_path.dentry->d_inode));
 	switch(cmd) {
 		case MY_IOCTL_CMD_GET_DIST:
-			printk("devtest: MY_IOCTL_CMD_GET_DIST\n");
-
 			isr_count = 0;
 			my_flag = 0;
+
 			hcsr04_trig_high();
 			usleep_range(10,20);
 			hcsr04_trig_low();
@@ -99,39 +98,31 @@ static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			}
 		break;
 
-		case MY_IOCTL_CMD_LED_ON_R:
-
+		case MY_IOCTL_CMD_LOCK:
 			led_on(LED_R_GPIO);
-		break;
-
-		case MY_IOCTL_CMD_LED_OFF_R:
-
-			led_off(LED_R_GPIO);
+			led_off(LED_G_GPIO);
 			break;
 
-		case MY_IOCTL_CMD_LED_ON_G:
-
+		case MY_IOCTL_CMD_UNLOCK:
+			led_off(LED_R_GPIO);
 			led_on(LED_G_GPIO);
-		break;
-
-		case MY_IOCTL_CMD_LED_OFF_G:
-
-			led_off(LED_G_GPIO);
-		break;
+			break;
 		case MY_IOCTL_CMD_BUZZER_ON:
 			if(copy_from_user(&data, (int *)arg, sizeof(int))) {
 				return -EFAULT;
 			}
-			printk("devtest: MY_IOCTL_CMD_BUZZER_ON(%d Hz)\n", data);
 			ret = buzzer_on(data);
 			break;
 		case MY_IOCTL_CMD_BUZZER_OFF:
-			printk("devtest: MY_IOCTL_CMD_BUZZER_OFF\n");
 			buzzer_off();
 			break;	
 		case MY_IOCTL_CMD_TWO:
 			{
 				unsigned long flags;
+				int wait_ret;
+
+				wait_ret = wait_event_interruptible(key_waitqueue, READ_ONCE(key_2sec_check) != 0);
+				if(wait_ret) return wait_ret;
 
 				spin_lock_irqsave(&key_state_lock, flags);
 				data = key_2sec_check;
@@ -214,13 +205,13 @@ irqreturn_t key_handler(int irq, void *dev_id)
 	unsigned long flags;
 
 	spin_lock_irqsave(&key_state_lock, flags);
-	if(key_pressed) {
+	if(isr_key_count % 2 == 1) {
 		key_2sec_check = 0;
 		mod_timer(&timer, jiffies + (2 * HZ));
+		
 	}
 	else {
-		if(!key_2sec_check)
-			del_timer(&timer);
+		if(!key_2sec_check) del_timer(&timer);
 	}
 	spin_unlock_irqrestore(&key_state_lock, flags);
 
@@ -232,9 +223,12 @@ static void timer_handler(struct timer_list *timer)
 	unsigned long flags;
 
 	spin_lock_irqsave(&key_state_lock, flags);
-	if(key_pressed)
+	if(key_pressed) {
 		key_2sec_check = 1;
+	}
 	spin_unlock_irqrestore(&key_state_lock, flags);
+
+	if(key_2sec_check) wake_up_interruptible(&key_waitqueue);
 }
 
 static void lockout_timer_handler(struct timer_list *timer)
@@ -248,8 +242,6 @@ irqreturn_t hcsr04_isr(int irq, void *dev_id)
 
 	static ktime_t rising_time, falling_time;
 	isr_count++;
-	printk("devtest: hcsr04_isr(): isr_count = %d\n",isr_count);
-
 	if(isr_count == 1){
 		rising_time = ktime_get();
 	}
@@ -298,7 +290,7 @@ static int driver_probe(struct platform_device *pdev)
 	if (!res) {
 		printk("devtest: can't allocate resource\n");
 		ret = -ENODEV;
-		goto err_cdev;
+		goto err_cdev; 
 	}
 	io_phy_base = res->start;
 	io_phy_size = res->end - res->start;
@@ -380,21 +372,22 @@ static int driver_probe(struct platform_device *pdev)
 		goto err_echo_irq;
 	}
 
-	irq_key = gpiod_to_irq(key_gpio);
+	irq_key = platform_get_irq(pdev, 1);
 	if(irq_key < 0) {
 		ret = irq_key;
-		dev_err(&pdev->dev, "failed to map key GPIO to IRQ: %d\n", ret);
+		dev_err(&pdev->dev, "failed to get key IRQ from Device Tree: %d\n", ret);
 		goto err_echo_irq;
 	}
 
 	ret = request_threaded_irq(irq_key, key_isr, key_handler,
-			IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
+			0,
 			"key_int", pdev);
 	if(ret) {
 		dev_err(&pdev->dev, "failed to request key IRQ %d: %d\n", irq_key, ret);
 		goto err_echo_irq;
 	}
 	key_irq_enabled = 1;
+	dev_info(&pdev->dev, "key IRQ %d (GPIO16) is enabled with DT trigger type\n", irq_key);
 
 	return 0;
 
@@ -404,7 +397,8 @@ err_echo_irq:
 err_timer:
 	del_timer_sync(&timer);
 	del_timer_sync(&lockout_timer);
-	buzzer_release();
+	pwm_put(buzzer_pwm);
+	buzzer_pwm = NULL;
 err_unmap_pads:
 	iounmap((void *)pads_base);
 err_unmap_rio:
@@ -435,7 +429,11 @@ static int driver_remove(struct platform_device *pdev)
 	wake_up(&lockout_waitqueue);
 	del_timer_sync(&timer);
 	del_timer_sync(&lockout_timer);
-	buzzer_release();
+	if(buzzer_pwm) {
+		buzzer_off();
+		pwm_put(buzzer_pwm);
+		buzzer_pwm = NULL;
+	}
 
 	iounmap((void *)pads_base);
 	iounmap((void *)rio_base);
